@@ -1,0 +1,103 @@
+
+name: Build GameFace Western
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Extract game project
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter "GameFaceWestern*.zip" -File | Select-Object -First 1
+          if (-not $zip) {
+            throw "GameFaceWestern ZIP file was not found."
+          }
+
+          $dest = "$env:RUNNER_TEMP\GameProject"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dest -Force
+
+          $project = Get-ChildItem -Path $dest -Filter "project.godot" -Recurse -File | Select-Object -First 1
+          if (-not $project) {
+            throw "project.godot was not found."
+          }
+
+          $projectDir = $project.Directory.FullName
+          "PROJECT_DIR=$projectDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install Godot
+        shell: pwsh
+        run: |
+          $base = "https://github.com/godotengine/godot/releases/download/4.3-stable"
+
+          Invoke-WebRequest "$base/Godot_v4.3-stable_win64_console.exe.zip" -OutFile godot.zip
+          Expand-Archive godot.zip -DestinationPath godot -Force
+
+          $godot = Get-ChildItem godot -Filter "*console.exe" -Recurse | Select-Object -First 1
+          "GODOT=$($godot.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          Invoke-WebRequest "$base/Godot_v4.3-stable_export_templates.tpz" -OutFile templates.zip
+          Expand-Archive templates.zip -DestinationPath templates -Force
+
+          $templateDir = "$env:APPDATA\Godot\export_templates\4.3.stable"
+          New-Item -ItemType Directory -Force -Path $templateDir | Out-Null
+          Copy-Item "templates\templates\*" $templateDir -Recurse -Force
+
+      - name: Configure Windows export
+        shell: pwsh
+        run: |
+          $preset = @'
+          [preset.0]
+          name="Windows Desktop"
+          platform="Windows Desktop"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          debug/export_console_wrapper=1
+          binary_format/architecture="x86_64"
+          binary_format/embed_pck=false
+          texture_format/bptc=true
+          texture_format/s3tc=true
+          texture_format/etc=false
+          texture_format/etc2=false
+          '@
+
+          Set-Content -Path "$env:PROJECT_DIR\export_presets.cfg" -Value $preset -Encoding UTF8
+
+      - name: Import and build game
+        shell: pwsh
+        run: |
+          & $env:GODOT --headless --editor --path "$env:PROJECT_DIR" --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "Godot import failed."
+          }
+
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+
+          & $env:GODOT --headless --path "$env:PROJECT_DIR" --export-release "Windows Desktop" "$PWD\build\GameFaceWestern.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows export failed."
+          }
+
+      - name: Upload Windows game
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameFaceWestern-Windows
+          path: build/
