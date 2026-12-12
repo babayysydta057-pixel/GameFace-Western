@@ -38,12 +38,16 @@ jobs:
       - name: Install Godot
         shell: pwsh
         run: |
-          $base = "https://github.com/godotengine/godot/releases/download/4.3-stable"
+          $base = "https://github.com/godotengine/godot-builds/releases/download/4.3-stable"
 
-          Invoke-WebRequest "$base/Godot_v4.3-stable_win64_console.exe.zip" -OutFile godot.zip
+          Invoke-WebRequest "$base/Godot_v4.3-stable_win64.exe.zip" -OutFile godot.zip
           Expand-Archive godot.zip -DestinationPath godot -Force
 
-          $godot = Get-ChildItem godot -Filter "*console.exe" -Recurse | Select-Object -First 1
+          $godot = Get-ChildItem godot -Filter "Godot*.exe" -Recurse | Select-Object -First 1
+          if (-not $godot) {
+            throw "Godot executable was not found."
+          }
+
           "GODOT=$($godot.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           Invoke-WebRequest "$base/Godot_v4.3-stable_export_templates.tpz" -OutFile templates.zip
